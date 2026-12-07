@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.2] - 2026-12-07
+
+Security and dependency release, no functional changes. Upgrade recommended:
+the 0.9.1 image was built with Go 1.27.3 and is affected by GO-2026-6859.
+
+### Security
+
+- GO-2026-6859 / CVE-2026-97054: HTTP/1 server crash in `net/http` (race
+  between `MaxBytesReader` and response headers), reachable through
+  Medulla's web server. The image builder moves to Go 1.27.4
+  (`golang:1.27-alpine@sha256:70bd7dd…`) and `go.mod` to Go 1.26.11, both
+  of which carry the fix; `govulncheck` reports no reachable vulnerabilities.
+
+### Changed
+
+- `golang.org/x/crypto` 0.58.0 → 0.59.0 (pulls `golang.org/x/net` 0.60.0 →
+  0.62.0).
+- CI and release workflow actions: `actions/setup-go` 7.0.0 → 7.1.0,
+  `actions/upload-artifact` 7.0.1 → 7.0.2, `docker/login-action` 4.6.0 →
+  4.8.0, `sigstore/cosign-installer` 4.1.2 → 4.1.4.
+- Helm chart 0.9.2 (`appVersion` 0.9.2): defaults to the patched image; no
+  template or values changes.
+
 ## [0.9.1] - 2026-11-06
 
 ### Fixed
