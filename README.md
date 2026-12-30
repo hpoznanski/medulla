@@ -246,10 +246,10 @@ Published to GitHub Container Registry on every version tag, built for **`linux/
 docker run -d --name medulla -p 8080:8080 \
   -v /etc/medulla/config.yaml:/etc/medulla/config.yaml:ro \
   -e SESSION_SECRET \
-  ghcr.io/hpoznanski/medulla:0.9.3
+  ghcr.io/hpoznanski/medulla:1.0.0
 ```
 
-Tags are `MAJOR.MINOR.PATCH` and `MAJOR.MINOR` (`0.9.3`, `0.9`). **There is no `latest`** — pin a version deliberately rather than having an image change under you on the next `docker pull`.
+Tags are `MAJOR.MINOR.PATCH` and `MAJOR.MINOR` (`1.0.0`, `1.0`). **There is no `latest`** — pin a version deliberately rather than having an image change under you on the next `docker pull`.
 
 Two consequences of the `FROM scratch` image worth knowing before you deploy it:
 
@@ -262,19 +262,19 @@ Use **cosign v3 or later**: releases are signed in the new Sigstore bundle forma
 
 ```sh
 # signature: built by this repo's CI from a version tag, nothing else
-cosign verify ghcr.io/hpoznanski/medulla:0.9.3 \
+cosign verify ghcr.io/hpoznanski/medulla:1.0.0 \
   --certificate-identity-regexp '^https://github.com/hpoznanski/medulla/\.github/workflows/ci\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 # same for the chart
-cosign verify ghcr.io/hpoznanski/charts/medulla:0.9.3 \
+cosign verify ghcr.io/hpoznanski/charts/medulla:1.0.0 \
   --certificate-identity-regexp '^https://github.com/hpoznanski/medulla/\.github/workflows/ci\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 # platforms, SBOM and provenance
-docker buildx imagetools inspect ghcr.io/hpoznanski/medulla:0.9.3
-docker buildx imagetools inspect ghcr.io/hpoznanski/medulla:0.9.3 --format '{{ json .SBOM }}'
-docker buildx imagetools inspect ghcr.io/hpoznanski/medulla:0.9.3 --format '{{ json .Provenance }}'
+docker buildx imagetools inspect ghcr.io/hpoznanski/medulla:1.0.0
+docker buildx imagetools inspect ghcr.io/hpoznanski/medulla:1.0.0 --format '{{ json .SBOM }}'
+docker buildx imagetools inspect ghcr.io/hpoznanski/medulla:1.0.0 --format '{{ json .Provenance }}'
 ```
 
 ## Production deployment (Kubernetes)
@@ -282,7 +282,7 @@ docker buildx imagetools inspect ghcr.io/hpoznanski/medulla:0.9.3 --format '{{ j
 Helm chart in [`deploy/helm/medulla`](deploy/helm/medulla) — hardened defaults (nonroot, read-only rootfs, no capabilities, no SA token), config-checksum rollouts, zone spreading, PDB. See the [chart README](deploy/helm/medulla/README.md) for installation, secret handling, and the security model.
 
 ```sh
-helm install medulla oci://ghcr.io/hpoznanski/charts/medulla --version 0.9.3 -f my-values.yaml
+helm install medulla oci://ghcr.io/hpoznanski/charts/medulla --version 1.0.0 -f my-values.yaml
 ```
 
 ## Operations
@@ -398,6 +398,7 @@ Fixed unless the table says otherwise. All are compile-time constants — delibe
 | Shared read cache (health, nodes, shards, stats, routing, index list, `_cat`) | 5s per cluster, per replica; any write through Medulla clears it | No |
 | Auto-refresh (landing, overview, indices, `_cat`) | off, 10s, 30s or 60s | Per page, `?refresh=` |
 | ES response size read | 64 MB | No |
+| Indices per page (index list, shard matrix) | 100; filters, sorting and counts cover all of them | No |
 | REST console history | 20 entries; bodies over 800 bytes stored without the body | No |
 | `_cat` endpoints exposed | 16, allowlisted | No |
 
@@ -413,7 +414,7 @@ From 1.0.0 Medulla follows [Semantic Versioning](https://semver.org/). These are
 |---|---|
 | Config file | Every documented key in [`config.example.yaml`](config.example.yaml), its meaning and its default. `${ENV}` / `${file:...}` interpolation. |
 | RBAC atoms | The names in the [RBAC table](#rbac) and what each one grants. A new atom never widens what an existing role can do. |
-| URLs | Page paths (`/c/{cluster}/overview`, `…/indices`, …) and their query parameters (`sort`, `dir`, `q`, `health`, `refresh`, `layout`), so bookmarks keep working. |
+| URLs | Page paths (`/c/{cluster}/overview`, `…/indices`, …) and their query parameters (`sort`, `dir`, `q`, `health`, `refresh`, `layout`, `page`), so bookmarks keep working. |
 | Audit log | Field names and `event`/`outcome` values of `"type":"audit"` records. |
 | Container image | Registry path, tag scheme (`X.Y.Z`, `X.Y`, no `latest`), uid 65534, `FROM scratch`. |
 | Helm chart | Every key in `values.yaml`, validated by `values.schema.json`. |

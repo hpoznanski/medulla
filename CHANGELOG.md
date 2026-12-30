@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-30
+
+First stable release. The interfaces listed under *Stability and
+compatibility* in the README — config keys, RBAC atoms, URLs, audit fields,
+image tags, chart values, supported versions — now change incompatibly only
+in a major version. Nothing to migrate from 0.9.3.
+
+### Added
+
+- Paging: the index list and the shard matrix show 100 indices at a time
+  (`?page=`). Filters, sorting and counts still cover every index, and
+  indices with unassigned shards stay first in the matrix.
+- Jump links to the shard matrix and the nodes table on the overview; sorting
+  the nodes table returns to it instead of the top of the page.
+
+### Changed
+
+- Overview and indices pages laid out for large clusters (checked with 34
+  nodes and 419 indices):
+  - Past 10 node columns the shard matrix turns node names vertical and makes
+    each column one shard wide, so 30+ nodes fit a 1440px screen. Smaller
+    clusters keep horizontal names.
+  - The unassigned column comes first instead of last, where a wide matrix
+    hid it off screen. Nodes holding no shards, such as dedicated masters,
+    are listed below the matrix instead of taking an empty column.
+  - Order on the overview is now totals, unassigned reasons, shard matrix,
+    nodes, routing.
+  - Both pages use up to 1760px of width instead of 1200px.
+- Indices table: column headers stay visible while scrolling, numbers are
+  right-aligned, doc counts read `335M` with the exact figure on hover, and
+  row actions sit in a `⋯` menu.
+
+### Fixed
+
+- Index and node action buttons were cut off at the right edge of their
+  tables.
+
 ## [0.9.3] - 2026-12-30
 
 Security and dependency release, no functional changes. Upgrade recommended:
