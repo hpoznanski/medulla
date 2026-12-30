@@ -147,12 +147,13 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sortNodes(overview.Nodes, view, shardCount)
+	matrix := buildMatrix(overview.Nodes, overview.Shards, &view)
 
 	s.render(w, "overview.html", overviewData{
 		pageData:   page,
 		Overview:   overview,
 		Info:       info,
-		Matrix:     buildMatrix(overview.Nodes, overview.Shards, view.Q),
+		Matrix:     matrix,
 		Versions:   nodeVersions(overview.Nodes),
 		Explains:   explains,
 		ExplainCap: capped,

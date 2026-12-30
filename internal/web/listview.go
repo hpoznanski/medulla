@@ -19,6 +19,10 @@ var refreshIntervals = []int{0, 10, 30, 60}
 
 const maxFilterLen = 100
 
+// pageSize is how many indices the index list and the shard matrix show at
+// once; filters, sorting and counts always cover all of them.
+const pageSize = 100
+
 // sortSpec lists a table's sortable columns, each mapped to whether it sorts
 // descending by default (metrics open worst-first, identifiers A–Z), plus
 // the column the page sorts by when the URL names none.
@@ -27,9 +31,12 @@ type sortSpec struct {
 	keys map[string]bool
 	// health lists the values ?health= accepts; nil disables the filter.
 	health []string
+	// anchor is the element sort links jump back to, for a table that is not
+	// at the top of its page.
+	anchor string
 }
 
-var nodeSort = &sortSpec{def: "name", keys: map[string]bool{
+var nodeSort = &sortSpec{def: "name", anchor: "#nodes", keys: map[string]bool{
 	"name": false, "ip": false, "version": false,
 	"heap": true, "disk": true, "cpu": true, "load": true, "shards": true,
 }}
@@ -45,6 +52,7 @@ type listView struct {
 	Refresh int
 	Q       string
 	Health  string
+	Page    int // 1-based; 0 is the first page, left out of links
 }
 
 func parseListView(q url.Values, spec *sortSpec) listView {
@@ -68,6 +76,9 @@ func parseListView(q url.Values, spec *sortSpec) listView {
 	}
 	if slices.Contains(spec.health, q.Get("health")) {
 		v.Health = q.Get("health")
+	}
+	if n, err := strconv.Atoi(q.Get("page")); err == nil && n > 1 {
+		v.Page = n
 	}
 	return v
 }
@@ -99,6 +110,9 @@ func (v listView) query() string {
 	if v.Health != "" {
 		q.Set("health", v.Health)
 	}
+	if v.Page > 1 {
+		q.Set("page", strconv.Itoa(v.Page))
+	}
 	return "?" + q.Encode()
 }
 
@@ -111,6 +125,7 @@ func (v listView) RefreshEvery(n int) string {
 // ClearFilter links to the same view without the name filter.
 func (v listView) ClearFilter() string {
 	v.Q = ""
+	v.Page = 0
 	return v.query()
 }
 
@@ -118,6 +133,7 @@ func (v listView) ClearFilter() string {
 // ("" for all).
 func (v listView) HealthLink(h string) string {
 	v.Health = h
+	v.Page = 0
 	return v.query()
 }
 
@@ -133,6 +149,37 @@ func (v listView) LayoutLink(layout string) string {
 // RefreshIntervals is exposed for the shared refresh bar.
 func (listView) RefreshIntervals() []int { return refreshIntervals }
 
+// pager describes the slice of a list being shown. Prev and Next are empty
+// at the ends.
+type pager struct {
+	From, To, Total int
+	Prev, Next      string
+}
+
+// paginate cuts rows to the page v asks for. A page past the end — a stale
+// bookmark, or a list that shrank between refreshes — shows the last one, and
+// v is corrected so the links on the page agree with what is shown.
+func paginate[T any](v *listView, rows []T, anchor string) ([]T, pager) {
+	last := max(1, (len(rows)+pageSize-1)/pageSize)
+	page := min(max(v.Page, 1), last)
+	v.Page = page
+	from := (page - 1) * pageSize
+	to := min(from+pageSize, len(rows))
+	p := pager{From: from + 1, To: to, Total: len(rows)}
+	link := func(n int) string {
+		other := *v
+		other.Page = n
+		return other.query() + anchor
+	}
+	if page > 1 {
+		p.Prev = link(page - 1)
+	}
+	if page < last {
+		p.Next = link(page + 1)
+	}
+	return rows[from:to], p
+}
+
 type sortHeader struct {
 	Label, Href, Class, Aria string
 }
@@ -143,6 +190,10 @@ func (v listView) Header(key, label string) sortHeader {
 	h := sortHeader{Label: label, Aria: "none"}
 	next := v
 	next.Sort = key
+	// Shard paging is independent of the node order; every other list restarts.
+	if v.spec != nodeSort {
+		next.Page = 0
+	}
 	if v.Sort == key {
 		next.Desc = !v.Desc
 		h.Class = "sorted " + v.Dir()
@@ -150,7 +201,7 @@ func (v listView) Header(key, label string) sortHeader {
 	} else {
 		next.Desc = v.spec.keys[key]
 	}
-	h.Href = next.query()
+	h.Href = next.query() + v.spec.anchor
 	return h
 }
 
@@ -219,13 +270,30 @@ func shardNode(sh es.ShardInfo) string {
 const unassignedCol = "unassigned"
 
 // shardMatrix is the shard allocation grid: one row per index, one column
-// per node, plus an unassigned column when a shown index has any.
+// per node holding shards, after an unassigned column when a shown index has
+// any — first, because on a wide cluster the far end is off screen.
 type shardMatrix struct {
 	Nodes  []string
 	Labels []string // column headings: node names without Prefix
 	Prefix string   // shared by every node name, shown once above the matrix
+	Empty  []string // nodes holding no shards at all: named, not given a column
 	Rows   []indexRow
 	Total  int // indices before filtering
+	Pager  pager
+}
+
+// denseColumns is the column count past which horizontal node names no longer
+// fit a laptop screen, and the matrix turns them vertical.
+const denseColumns = 10
+
+// Dense ignores the unassigned column, so a cluster does not change layout
+// between pages or the moment it degrades.
+func (m shardMatrix) Dense() bool {
+	n := len(m.Nodes)
+	if n > 0 && m.Nodes[0] == unassignedCol {
+		n--
+	}
+	return n > denseColumns
 }
 
 type indexRow struct {
@@ -234,12 +302,11 @@ type indexRow struct {
 	Cells  [][]es.ShardInfo
 }
 
-func buildMatrix(nodes []es.NodeInfo, shards []es.ShardInfo, filter string) shardMatrix {
+// buildMatrix lays out the page of indices view asks for, correcting
+// view.Page when it is out of range.
+func buildMatrix(nodes []es.NodeInfo, shards []es.ShardInfo, view *listView) shardMatrix {
 	byIndex := map[string][]es.ShardInfo{}
 	onNode := map[string]bool{}
-	for _, n := range nodes {
-		onNode[n.Name] = true
-	}
 	for _, sh := range shards {
 		byIndex[sh.Index] = append(byIndex[sh.Index], sh)
 		if sh.State != "UNASSIGNED" && shardNode(sh) != "" {
@@ -248,8 +315,7 @@ func buildMatrix(nodes []es.NodeInfo, shards []es.ShardInfo, filter string) shar
 	}
 
 	m := shardMatrix{Total: len(byIndex)}
-	needle := strings.ToLower(filter)
-	unassigned := false
+	needle := strings.ToLower(view.Q)
 	for index, list := range byIndex {
 		if needle != "" && !strings.Contains(strings.ToLower(index), needle) {
 			continue
@@ -259,7 +325,6 @@ func buildMatrix(nodes []es.NodeInfo, shards []es.ShardInfo, filter string) shar
 			if sh.State != "UNASSIGNED" {
 				continue
 			}
-			unassigned = true
 			if sh.PriRep == "p" {
 				row.Health = "red"
 			} else if row.Health == "green" {
@@ -269,27 +334,36 @@ func buildMatrix(nodes []es.NodeInfo, shards []es.ShardInfo, filter string) shar
 		m.Rows = append(m.Rows, row)
 	}
 
+	rank := map[string]int{"red": 0, "yellow": 1, "green": 2}
+	slices.SortFunc(m.Rows, func(a, b indexRow) int {
+		return cmp.Or(cmp.Compare(rank[a.Health], rank[b.Health]), strings.Compare(a.Index, b.Index))
+	})
+	m.Rows, m.Pager = paginate(view, m.Rows, "#shards")
+
 	for n := range onNode {
 		m.Nodes = append(m.Nodes, n)
 	}
+	for _, n := range nodes {
+		if !onNode[n.Name] {
+			m.Empty = append(m.Empty, n.Name)
+		}
+	}
+	slices.Sort(m.Empty)
 	slices.Sort(m.Nodes)
 	m.Prefix = commonNodePrefix(m.Nodes)
 	for _, n := range m.Nodes {
 		m.Labels = append(m.Labels, strings.TrimPrefix(n, m.Prefix))
 	}
-	if unassigned {
-		m.Nodes = append(m.Nodes, unassignedCol)
-		m.Labels = append(m.Labels, unassignedCol)
+	// Rows are only marked unhealthy by an unassigned shard.
+	if slices.ContainsFunc(m.Rows, func(r indexRow) bool { return r.Health != "green" }) {
+		m.Nodes = slices.Insert(m.Nodes, 0, unassignedCol)
+		m.Labels = slices.Insert(m.Labels, 0, unassignedCol)
 	}
 	col := make(map[string]int, len(m.Nodes))
 	for i, n := range m.Nodes {
 		col[n] = i
 	}
 
-	rank := map[string]int{"red": 0, "yellow": 1, "green": 2}
-	slices.SortFunc(m.Rows, func(a, b indexRow) int {
-		return cmp.Or(cmp.Compare(rank[a.Health], rank[b.Health]), strings.Compare(a.Index, b.Index))
-	})
 	for i := range m.Rows {
 		row := &m.Rows[i]
 		row.Cells = make([][]es.ShardInfo, len(m.Nodes))
@@ -326,6 +400,16 @@ func humanCount(n int64) string {
 		return strconv.FormatInt(n, 10)
 	}
 	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0") + countUnits[i]
+}
+
+// humanCountCell is humanCount for a _cat value, which is text and may be
+// empty (closed indices report no doc count).
+func humanCountCell(s string) string {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return s
+	}
+	return humanCount(n)
 }
 
 // sizeUnits are the suffixes _cat uses for byte sizes, longest first so

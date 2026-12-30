@@ -12,7 +12,8 @@ import (
 
 type indicesData struct {
 	pageData
-	Indices []es.IndexInfo // filtered and sorted
+	Indices []es.IndexInfo // filtered, sorted, one page
+	Pager   pager
 	Names   []string       // datalist suggestions
 	Counts  map[string]int // per health, over every index
 	Total   int
@@ -95,6 +96,8 @@ func (s *Server) handleIndices(w http.ResponseWriter, r *http.Request) {
 		data.Indices = append(data.Indices, ix)
 	}
 	sortRows(data.Indices, view.Desc, func(ix es.IndexInfo) string { return indexCell(ix, view.Sort) })
+	data.Indices, data.Pager = paginate(&view, data.Indices, "")
+	data.View = view
 	s.render(w, "indices.html", data)
 }
 

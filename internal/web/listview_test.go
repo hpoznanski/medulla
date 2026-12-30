@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,6 +27,10 @@ func TestParseOverviewViewAllowlists(t *testing.T) {
 		{"refresh=-10", listView{Sort: "name"}},
 		{"refresh=10;url=https://evil.example", listView{Sort: "name"}},
 		{"q=++logs-++", listView{Sort: "name", Q: "logs-"}},
+		{"page=3", listView{Sort: "name", Page: 3}},
+		{"page=1", listView{Sort: "name"}},
+		{"page=-2", listView{Sort: "name"}},
+		{"page=2x", listView{Sort: "name"}},
 	}
 	for _, tt := range tests {
 		q, _ := url.ParseQuery(tt.query)
@@ -109,10 +114,13 @@ func TestBuildMatrix(t *testing.T) {
 		{Index: "half", Shard: "0", PriRep: "r", State: "UNASSIGNED"},
 		{Index: "dead", Shard: "0", PriRep: "p", State: "UNASSIGNED"},
 	}
-	m := buildMatrix(nodes, shards, "")
+	m := buildMatrix(nodes, shards, &listView{})
 
-	if want := []string{"es01", "es02", "master-only", "unassigned"}; !slices.Equal(m.Nodes, want) {
+	if want := []string{"unassigned", "es01", "es02"}; !slices.Equal(m.Nodes, want) {
 		t.Fatalf("columns = %v, want %v", m.Nodes, want)
+	}
+	if !slices.Equal(m.Empty, []string{"master-only"}) {
+		t.Errorf("nodes without shards = %v, want master-only", m.Empty)
 	}
 	var order []string
 	for _, r := range m.Rows {
@@ -123,14 +131,14 @@ func TestBuildMatrix(t *testing.T) {
 	}
 
 	ok := m.Rows[2]
-	if got := []string{ok.Cells[0][0].Shard, ok.Cells[0][1].Shard}; !slices.Equal(got, []string{"2", "10"}) {
+	if got := []string{ok.Cells[1][0].Shard, ok.Cells[1][1].Shard}; !slices.Equal(got, []string{"2", "10"}) {
 		t.Errorf("es01 shards = %v, want numeric order", got)
 	}
-	if len(ok.Cells[1]) != 1 || ok.Cells[1][0].State != "RELOCATING" {
+	if len(ok.Cells[2]) != 1 || ok.Cells[2][0].State != "RELOCATING" {
 		t.Errorf("relocating shard must sit on its source node es02: %v", ok.Cells)
 	}
 
-	f := buildMatrix(nodes, shards, "OK")
+	f := buildMatrix(nodes, shards, &listView{Q: "OK"})
 	if len(f.Rows) != 1 || f.Total != 3 || slices.Contains(f.Nodes, "unassigned") {
 		t.Errorf("filtered: rows=%d total=%d cols=%v", len(f.Rows), f.Total, f.Nodes)
 	}
@@ -286,8 +294,129 @@ func TestCommonNodePrefix(t *testing.T) {
 
 	m := buildMatrix(
 		[]es.NodeInfo{{Name: "qa-es-data-gen301"}, {Name: "qa-es-data-gen302"}},
-		[]es.ShardInfo{{Index: "i", Shard: "0", PriRep: "p", State: "UNASSIGNED"}}, "")
-	if want := []string{"gen301", "gen302", "unassigned"}; !slices.Equal(m.Labels, want) || m.Prefix != "qa-es-data-" {
+		[]es.ShardInfo{
+			{Index: "i", Shard: "0", PriRep: "p", State: "UNASSIGNED"},
+			{Index: "i", Shard: "1", PriRep: "p", State: "STARTED", Node: "qa-es-data-gen301"},
+			{Index: "i", Shard: "2", PriRep: "p", State: "STARTED", Node: "qa-es-data-gen302"},
+		}, &listView{})
+	if want := []string{"unassigned", "gen301", "gen302"}; !slices.Equal(m.Labels, want) || m.Prefix != "qa-es-data-" {
 		t.Errorf("labels = %v prefix = %q", m.Labels, m.Prefix)
+	}
+}
+
+func TestPaginate(t *testing.T) {
+	rows := make([]int, 250)
+	for i := range rows {
+		rows[i] = i
+	}
+	for _, tt := range []struct {
+		page, n            int // rows available
+		wantPage, from, to int
+		wantPrev, wantNext string
+	}{
+		{0, 250, 1, 1, 100, "", "?page=2&q=x#a"},
+		{2, 250, 2, 101, 200, "?q=x#a", "?page=3&q=x#a"},
+		{3, 250, 3, 201, 250, "?page=2&q=x#a", ""},
+		{99, 250, 3, 201, 250, "?page=2&q=x#a", ""}, // past the end: last page
+		{0, 100, 1, 1, 100, "", ""},                 // exactly one page
+		{5, 0, 1, 1, 0, "", ""},
+	} {
+		v := listView{spec: indexSort, Sort: "index", Q: "x", Page: tt.page}
+		got, p := paginate(&v, rows[:tt.n], "#a")
+		if v.Page != tt.wantPage || p.From != tt.from || p.To != tt.to || p.Total != tt.n ||
+			p.Prev != tt.wantPrev || p.Next != tt.wantNext || len(got) != max(0, tt.to-tt.from+1) {
+			t.Errorf("page %d of %d rows: view page %d, pager %+v, %d rows", tt.page, tt.n, v.Page, p, len(got))
+		}
+	}
+}
+
+// A new filter or index sort starts at page one; auto-refresh and re-sorting
+// the nodes table must not move the reader.
+func TestPageSurvivesOnlyWhereItShould(t *testing.T) {
+	v := listView{spec: indexSort, Sort: "index", Q: "x", Health: "red", Page: 3}
+	for _, link := range []string{v.ClearFilter(), v.HealthLink("green"), v.Header("size", "size").Href} {
+		if strings.Contains(link, "page=") {
+			t.Errorf("%s keeps the old page", link)
+		}
+	}
+	if !strings.Contains(v.RefreshEvery(10), "page=3") {
+		t.Error("auto-refresh lost the page")
+	}
+	n := listView{spec: nodeSort, Sort: "name", Page: 3}
+	if got := n.Header("cpu", "cpu").Href; !strings.Contains(got, "page=3") || !strings.HasSuffix(got, "#nodes") {
+		t.Errorf("node sort link = %s, want shard page kept and #nodes anchor", got)
+	}
+}
+
+// Problem indices sort first across all pages, and only page one carries the
+// unassigned column.
+func TestMatrixPagesProblemsFirst(t *testing.T) {
+	var shards []es.ShardInfo
+	for i := range 150 {
+		shards = append(shards, es.ShardInfo{Index: fmt.Sprintf("i%03d", i), Shard: "0", PriRep: "p", State: "STARTED", Node: "n1"})
+	}
+	shards = append(shards, es.ShardInfo{Index: "zz-broken", Shard: "0", PriRep: "p", State: "UNASSIGNED"})
+	nodes := []es.NodeInfo{{Name: "n1"}}
+
+	m := buildMatrix(nodes, shards, &listView{spec: nodeSort, Sort: "name"})
+	if len(m.Rows) != 100 || m.Rows[0].Index != "zz-broken" || m.Nodes[0] != unassignedCol || m.Pager.Next != "?page=2#shards" {
+		t.Errorf("page 1: %d rows, first %s, cols %v, next %q", len(m.Rows), m.Rows[0].Index, m.Nodes, m.Pager.Next)
+	}
+	m = buildMatrix(nodes, shards, &listView{spec: nodeSort, Sort: "name", Page: 2})
+	if len(m.Rows) != 51 || m.Total != 151 || !slices.Equal(m.Nodes, []string{"n1"}) {
+		t.Errorf("page 2: %d rows of %d, cols %v", len(m.Rows), m.Total, m.Nodes)
+	}
+}
+
+func TestIndicesPages(t *testing.T) {
+	var rows []string
+	for i := range 101 {
+		rows = append(rows, fmt.Sprintf(`{"index":"ix-%03d","health":"green","status":"open","docs.count":"335021232"}`, i))
+	}
+	esrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_cat/indices" {
+			fmt.Fprintf(w, "[%s]", strings.Join(rows, ","))
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(esrv.Close)
+	s, codec := testServer(t, esrv.URL)
+	root := sessionCookieFor(t, codec, "root", "admin")
+
+	_, body := get(t, s, root, "/c/dev/indices")
+	if strings.Contains(body, ">ix-100<") || !strings.Contains(body, "Indices (101)") || !strings.Contains(body, `href="?page=2"`) {
+		t.Error("first page must hold 100 rows, count all 101 and link to page 2")
+	}
+	if !strings.Contains(body, `title="335021232">335M<`) {
+		t.Error("doc count not humanised with the exact figure on hover")
+	}
+	_, body = get(t, s, root, "/c/dev/indices?page=2")
+	if !strings.Contains(body, ">ix-100<") || strings.Contains(body, ">ix-099<") {
+		t.Error("second page wrong")
+	}
+	_, body = get(t, s, root, "/c/dev/indices?q=ix-100")
+	if !strings.Contains(body, ">ix-100<") {
+		t.Error("filter must search every page")
+	}
+}
+
+func TestMatrixDenseIgnoresUnassignedColumn(t *testing.T) {
+	for _, tt := range []struct {
+		nodes int
+		want  bool
+	}{{denseColumns, false}, {denseColumns + 1, true}} {
+		for _, broken := range []bool{false, true} {
+			var shards []es.ShardInfo
+			for i := range tt.nodes {
+				shards = append(shards, es.ShardInfo{Index: "i", Shard: "0", PriRep: "p", State: "STARTED", Node: fmt.Sprintf("n%d", i)})
+			}
+			if broken {
+				shards = append(shards, es.ShardInfo{Index: "i", Shard: "1", PriRep: "p", State: "UNASSIGNED"})
+			}
+			if m := buildMatrix(nil, shards, &listView{}); m.Dense() != tt.want {
+				t.Errorf("%d nodes, unassigned=%v: dense = %v, want %v", tt.nodes, broken, m.Dense(), tt.want)
+			}
+		}
 	}
 }

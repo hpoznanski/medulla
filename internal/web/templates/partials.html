@@ -47,4 +47,14 @@
 </nav>
 {{end}}
 
+{{define "sortthnum"}}<th class="num" aria-sort="{{.Aria}}"><a class="sort {{.Class}}" href="{{.Href}}">{{.Label}}</a></th>{{end}}
+
+{{define "pager"}}{{if or .Prev .Next}}
+<nav class="pager" aria-label="pages">
+  {{if .Prev}}<a href="{{.Prev}}" rel="prev">← previous</a>{{end}}
+  <span class="muted">{{.From}}–{{.To}} of {{.Total}}</span>
+  {{if .Next}}<a href="{{.Next}}" rel="next">next →</a>{{end}}
+</nav>
+{{end}}{{end}}
+
 {{define "sortth"}}<th aria-sort="{{.Aria}}"><a class="sort {{.Class}}" href="{{.Href}}">{{.Label}}</a></th>{{end}}
