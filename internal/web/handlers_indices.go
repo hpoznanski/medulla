@@ -111,7 +111,10 @@ func (s *Server) handleIndexAction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err := client.IndexAction(r.Context(), index, action)
-	s.redirectNotice(w, r, "/c/"+cluster+"/indices", action+" "+index, err)
+	// Row actions carry the list's state in their URL. It goes back through
+	// the same allowlist as any page view, never verbatim into the redirect.
+	view := parseListView(r.URL.Query(), indexSort)
+	s.redirectNotice(w, r, "/c/"+cluster+"/indices"+view.Self(), action+" "+index, err)
 }
 
 func (s *Server) handleIndexCreate(w http.ResponseWriter, r *http.Request) {

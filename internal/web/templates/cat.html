@@ -10,7 +10,7 @@
 </head>
 <body>
   {{template "topbar" .}}
-  <main>
+  <main class="wide">
     {{$v := .View}}
     {{template "refreshbar" .}}
     <nav class="cat-endpoints panel">
@@ -23,8 +23,8 @@
     {{if .Error}}<div class="banner error">{{.Error}}</div>{{end}}
 
     {{if .Result}}
-    <section class="panel">
-      <h2>_cat/{{.Endpoint}} ({{len .Shown}}{{if ne (len .Shown) (len .Result.Rows)}} of {{len .Result.Rows}}{{end}})</h2>
+    <section class="panel cat-panel">
+      <h2>_cat/{{.Endpoint}} ({{.Pager.Total}}{{if ne .Pager.Total (len .Result.Rows)}} of {{len .Result.Rows}}{{end}})</h2>
       {{if .Result.Rows}}
       <form class="home-filter" method="get" action="/c/{{.Cluster}}/cat/{{.Endpoint}}" role="search">
         {{if not $v.SortIsDefault}}<input type="hidden" name="sort" value="{{$v.Sort}}"><input type="hidden" name="dir" value="{{$v.Dir}}">{{end}}
@@ -34,7 +34,8 @@
         <button type="submit">Filter</button>
         {{if $v.Q}}<a class="muted" href="{{$v.ClearFilter}}">clear</a>{{end}}
       </form>
-      <div class="scroll">
+      {{template "pager" .Pager}}
+      <div class="scroll sticky-list">
       <table>
         <tr>{{range .Result.Columns}}{{template "sortth" ($v.Header . .)}}{{end}}</tr>
         {{$cols := .Result.Columns}}
@@ -44,6 +45,7 @@
         {{end}}
       </table>
       </div>
+      {{template "pager" .Pager}}
       {{else}}
       <p class="muted">No rows.</p>
       {{end}}
