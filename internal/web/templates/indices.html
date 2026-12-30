@@ -10,7 +10,7 @@
 </head>
 <body>
   {{template "topbar" .}}
-  <main>
+  <main class="wide">
     {{$v := .View}}
     {{template "refreshbar" .}}
     {{if .Error}}<div class="banner error">{{.Error}}</div>{{end}}
@@ -48,30 +48,35 @@
     </section>
 
     <section class="panel">
-      <h2>Indices ({{len .Indices}}{{if ne (len .Indices) .Total}} of {{.Total}}{{end}})</h2>
+      <h2>Indices ({{.Pager.Total}}{{if ne .Pager.Total .Total}} of {{.Total}}{{end}})</h2>
       {{if .Indices}}
-      <div class="scroll">
+      {{template "pager" .Pager}}
+      <div class="scroll sticky-list">
       <table>
         <tr>
           {{template "sortth" ($v.Header "index" "index")}}{{template "sortth" ($v.Header "health" "health")}}
-          {{template "sortth" ($v.Header "status" "state")}}{{template "sortth" ($v.Header "pri" "pri")}}
-          {{template "sortth" ($v.Header "rep" "rep")}}{{template "sortth" ($v.Header "docs" "docs")}}
-          {{template "sortth" ($v.Header "size" "size")}}
+          {{template "sortth" ($v.Header "status" "state")}}{{template "sortthnum" ($v.Header "pri" "pri")}}
+          {{template "sortthnum" ($v.Header "rep" "rep")}}{{template "sortthnum" ($v.Header "docs" "docs")}}
+          {{template "sortthnum" ($v.Header "size" "size")}}
           {{if .CanWrite}}<th>actions</th>{{end}}
         </tr>
         {{$c := .Cluster}}{{$w := .CanWrite}}
         {{range .Indices}}
         <tr>
-          <td><a href="/c/{{$c}}/indices/{{.Index}}">{{.Index}}</a></td>
+          <td class="name"><a href="/c/{{$c}}/indices/{{.Index}}">{{.Index}}</a></td>
           <td><span class="badge health-{{.Health}}">{{.Health}}</span></td>
           <td>{{.Status}}</td>
-          <td>{{.Pri}}</td>
-          <td>{{.Rep}}</td>
-          <td>{{.DocsCount}}</td>
-          <td>{{.StoreSize}}</td>
+          <td class="num">{{.Pri}}</td>
+          <td class="num">{{.Rep}}</td>
+          <td class="num" title="{{.DocsCount}}">{{countcell .DocsCount}}</td>
+          <td class="num">{{.StoreSize}}</td>
           {{if $w}}
-          <td class="actions">
+          <td>
             {{$i := .Index}}
+            {{/* Shared name: the browser closes one menu when another opens. */}}
+            <details class="row-menu" name="row-menu">
+            <summary aria-label="actions for {{$i}}">⋯</summary>
+            <div class="actions">
             {{if eq .Status "close"}}
               <form method="post" action="/c/{{$c}}/indices/{{$i}}/open"><button>open</button></form>
             {{else}}
@@ -80,12 +85,15 @@
               <form method="post" action="/c/{{$c}}/indices/{{$i}}/forcemerge"><button>forcemerge</button></form>
               <form method="post" action="/c/{{$c}}/indices/{{$i}}/close"><button>close</button></form>
             {{end}}
+            </div>
+            </details>
           </td>
           {{end}}
         </tr>
         {{end}}
       </table>
       </div>
+      {{template "pager" .Pager}}
       {{else}}
       <p class="muted">No indices match{{if $v.Q}} <code>{{$v.Q}}</code>{{end}}{{if $v.Health}} with health <code>{{$v.Health}}</code>{{end}}.
         <a href="/c/{{.Cluster}}/indices">Show all</a></p>

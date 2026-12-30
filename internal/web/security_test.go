@@ -67,7 +67,7 @@ func assertSameOriginLinks(t *testing.T, page, body string) {
 	t.Helper()
 	for _, m := range hrefRE.FindAllStringSubmatch(body, -1) {
 		link := m[1]
-		sameOrigin := strings.HasPrefix(link, "?") ||
+		sameOrigin := strings.HasPrefix(link, "?") || strings.HasPrefix(link, "#") ||
 			(strings.HasPrefix(link, "/") && !strings.HasPrefix(link, "//"))
 		if !sameOrigin {
 			t.Errorf("%s: off-origin link %q", page, link)

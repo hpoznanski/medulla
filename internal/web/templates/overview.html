@@ -11,9 +11,12 @@
 <body>
   {{template "topbar" .}}
 
-  <main>
+  <main class="wide">
   {{$v := .View}}
-  {{template "refreshbar" .}}
+  <div class="overview-bar">
+    {{if not .Error}}<nav class="jump" aria-label="on this page"><a href="#shards">shards</a><a href="#nodes">nodes</a></nav>{{end}}
+    {{template "refreshbar" .}}
+  </div>
   {{if .Notice}}<div class="banner notice">{{.Notice}}</div>{{end}}
   {{if .Error}}
     <div class="banner error">{{.Error}}</div>
@@ -53,7 +56,78 @@
       {{end}}{{end}}
     </section>
 
-    <section class="panel">
+    {{$c := .Cluster}}{{$excluded := .Excluded}}{{$counts := .ShardCount}}{{$canCluster := .CanCluster}}
+    {{if .Explains}}
+    <section class="panel danger-zone">
+      <h2>Unassigned shards — why?</h2>
+      {{range .Explains}}
+      <div class="explain-group">
+        <p class="explain-shards">{{range .Shards}}<span class="badge health-red">{{.}}</span> {{end}}</p>
+        <p class="explain-text">{{.Explanation}}</p>
+        <details>
+          <summary class="muted">full allocation explain JSON (first shard of this group)</summary>
+          <div class="scroll"><pre class="json">{{.RawJSON}}</pre></div>
+        </details>
+      </div>
+      {{end}}
+      {{if .ExplainCap}}<p class="muted">…and {{.ExplainCap}} more unassigned shards not analyzed (limit).</p>{{end}}
+    </section>
+    {{end}}
+
+    <section class="panel matrix-panel" id="shards">
+      <h2>Shard allocation</h2>
+      <form class="inline-form" method="get" action="/c/{{.Cluster}}/overview#shards">
+        {{if not $v.SortIsDefault}}<input type="hidden" name="sort" value="{{$v.Sort}}"><input type="hidden" name="dir" value="{{$v.Dir}}">{{end}}
+        {{if $v.Refresh}}<input type="hidden" name="refresh" value="{{$v.Refresh}}">{{end}}
+        <label>filter indices
+          <input type="search" name="q" value="{{$v.Q}}" maxlength="100" placeholder="name contains…" autocomplete="off">
+        </label>
+        <button type="submit">Filter</button>
+        {{if $v.Q}}<a class="muted" href="{{$v.ClearFilter}}#shards">clear</a>{{end}}
+        <span class="muted">{{.Matrix.Pager.Total}} of {{.Matrix.Total}} indices</span>
+      </form>
+      {{template "pager" .Matrix.Pager}}
+      {{with .Matrix}}{{if .Rows}}{{$m := .}}
+      {{if .Prefix}}<p class="muted node-prefix">node names below omit the shared prefix <code>{{.Prefix}}</code></p>{{end}}
+      {{/* No overflow container: it would clip the shard tooltips. A matrix
+           wider than the page scrolls the page, and the sticky header and
+           index column stay pinned to the viewport. */}}
+      <table class="shardgrid{{if .Dense}} dense{{end}}">
+        <thead><tr>
+          <th class="idx">index</th>
+          {{range $i, $n := .Nodes}}<th title="{{$n}}" class="{{if eq $n "unassigned"}}crit-text{{else if index $excluded $n}}crit-text{{end}}"><span>{{index $m.Labels $i}}</span></th>{{end}}
+        </tr></thead>
+        <tbody>
+        {{range .Rows}}
+        <tr>
+          <th class="idx" scope="row"><a class="health-{{.Health}}" href="/c/{{$c}}/indices/{{.Index}}" title="{{.Index}}">{{.Index}}{{if ne .Health "green"}}<span class="sr-only">, {{.Health}}</span>{{end}}</a></th>
+          {{range .Cells}}<td><span class="shards">{{range .}}<span class="shard {{if eq .State "UNASSIGNED"}}u{{else if eq .State "RELOCATING"}}relo{{else if eq .State "INITIALIZING"}}init{{else if eq .PriRep "p"}}p{{else}}r{{end}}"{{if ne .State "STARTED"}} tabindex="0"{{end}}>{{.Shard}}<span class="tip">
+              <b>{{.Index}}</b> · shard {{.Shard}} · {{if eq .PriRep "p"}}primary{{else}}replica{{end}}<br>
+              state: {{.State}}{{if .Node}} on {{.Node}}{{end}}<br>
+              {{if .Docs}}docs: {{.Docs}} · size: {{.Store}}<br>{{end}}
+              {{if .Reason}}<span class="tip-crit">reason: {{.Reason}}</span><br>{{end}}
+              {{if .Details}}<span class="tip-crit">{{.Details}}</span><br>{{end}}
+              {{if .At}}since: {{.At}}{{end}}
+            </span></span>{{end}}</span></td>{{end}}
+        </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{template "pager" .Pager}}
+      {{else}}
+      <p class="muted">No indices{{if $v.Q}} match <code>{{$v.Q}}</code>{{end}}.</p>
+      {{end}}{{end}}
+      {{with .Matrix.Empty}}<p class="muted empty-nodes">No shards on: {{range $i, $n := .}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</p>{{end}}
+      <p class="legend">
+        <span class="shard p">n</span> primary
+        <span class="shard r">n</span> replica
+        <span class="shard relo">n</span> relocating
+        <span class="shard init">n</span> initializing
+        <span class="shard u">n</span> unassigned
+      </p>
+    </section>
+
+    <section class="panel" id="nodes">
       <h2>Nodes</h2>
       {{$newest := ""}}{{$mixed := gt (len .Versions) 1}}{{with .Versions}}{{$newest = (index . 0).Version}}{{end}}
       {{if $mixed}}
@@ -74,7 +148,6 @@
           {{template "sortth" ($v.Header "cpu" "cpu")}}{{template "sortth" ($v.Header "load" "load")}}
           {{template "sortth" ($v.Header "shards" "shards")}}{{if $showAlloc}}<th>allocation</th>{{end}}
         </tr>
-        {{$c := .Cluster}}{{$excluded := .Excluded}}{{$counts := .ShardCount}}{{$canCluster := .CanCluster}}
         {{range .Overview.Nodes}}
         <tr>
           <td>{{.Name}}{{if .Master}} ★{{end}}</td>
@@ -146,73 +219,6 @@
       </form>
       <p class="muted">Cluster-wide, not per-node — Elasticsearch has no per-node rebalance switch.
         Use the node <code>exclude</code> buttons above to drain a single node.</p>
-    </section>
-    {{end}}
-
-    <section class="panel matrix-panel">
-      <h2>Shard allocation</h2>
-      <form class="inline-form" method="get" action="/c/{{.Cluster}}/overview">
-        {{if not $v.SortIsDefault}}<input type="hidden" name="sort" value="{{$v.Sort}}"><input type="hidden" name="dir" value="{{$v.Dir}}">{{end}}
-        {{if $v.Refresh}}<input type="hidden" name="refresh" value="{{$v.Refresh}}">{{end}}
-        <label>filter indices
-          <input type="search" name="q" value="{{$v.Q}}" maxlength="100" placeholder="name contains…" autocomplete="off">
-        </label>
-        <button type="submit">Filter</button>
-        {{if $v.Q}}<a class="muted" href="{{$v.ClearFilter}}">clear</a>{{end}}
-        <span class="muted">{{len .Matrix.Rows}} of {{.Matrix.Total}} indices</span>
-      </form>
-      {{with .Matrix}}{{if .Rows}}{{$m := .}}
-      {{if .Prefix}}<p class="muted node-prefix">node names below omit the shared prefix <code>{{.Prefix}}</code></p>{{end}}
-      {{/* No overflow container: it would clip the shard tooltips. A matrix
-           wider than the page scrolls the page, and the sticky header and
-           index column stay pinned to the viewport. */}}
-      <table class="shardgrid">
-        <thead><tr>
-          <th class="idx">index</th>
-          {{range $i, $n := .Nodes}}<th title="{{$n}}" class="{{if eq $n "unassigned"}}crit-text{{else if index $excluded $n}}crit-text{{end}}">{{index $m.Labels $i}}</th>{{end}}
-        </tr></thead>
-        <tbody>
-        {{range .Rows}}
-        <tr>
-          <th class="idx" scope="row"><a class="health-{{.Health}}" href="/c/{{$c}}/indices/{{.Index}}" title="{{.Index}}">{{.Index}}{{if ne .Health "green"}}<span class="sr-only">, {{.Health}}</span>{{end}}</a></th>
-          {{range .Cells}}<td><span class="shards">{{range .}}<span class="shard {{if eq .State "UNASSIGNED"}}u{{else if eq .State "RELOCATING"}}relo{{else if eq .State "INITIALIZING"}}init{{else if eq .PriRep "p"}}p{{else}}r{{end}}"{{if ne .State "STARTED"}} tabindex="0"{{end}}>{{.Shard}}<span class="tip">
-              <b>{{.Index}}</b> · shard {{.Shard}} · {{if eq .PriRep "p"}}primary{{else}}replica{{end}}<br>
-              state: {{.State}}{{if .Node}} on {{.Node}}{{end}}<br>
-              {{if .Docs}}docs: {{.Docs}} · size: {{.Store}}<br>{{end}}
-              {{if .Reason}}<span class="tip-crit">reason: {{.Reason}}</span><br>{{end}}
-              {{if .Details}}<span class="tip-crit">{{.Details}}</span><br>{{end}}
-              {{if .At}}since: {{.At}}{{end}}
-            </span></span>{{end}}</span></td>{{end}}
-        </tr>
-        {{end}}
-        </tbody>
-      </table>
-      {{else}}
-      <p class="muted">No indices{{if $v.Q}} match <code>{{$v.Q}}</code>{{end}}.</p>
-      {{end}}{{end}}
-      <p class="legend">
-        <span class="shard p">n</span> primary
-        <span class="shard r">n</span> replica
-        <span class="shard relo">n</span> relocating
-        <span class="shard init">n</span> initializing
-        <span class="shard u">n</span> unassigned
-      </p>
-    </section>
-
-    {{if .Explains}}
-    <section class="panel danger-zone">
-      <h2>Unassigned shards — why?</h2>
-      {{range .Explains}}
-      <div class="explain-group">
-        <p class="explain-shards">{{range .Shards}}<span class="badge health-red">{{.}}</span> {{end}}</p>
-        <p class="explain-text">{{.Explanation}}</p>
-        <details>
-          <summary class="muted">full allocation explain JSON (first shard of this group)</summary>
-          <div class="scroll"><pre class="json">{{.RawJSON}}</pre></div>
-        </details>
-      </div>
-      {{end}}
-      {{if .ExplainCap}}<p class="muted">…and {{.ExplainCap}} more unassigned shards not analyzed (limit).</p>{{end}}
     </section>
     {{end}}
   {{end}}
