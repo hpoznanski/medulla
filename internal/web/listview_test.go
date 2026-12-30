@@ -400,3 +400,23 @@ func TestIndicesPages(t *testing.T) {
 		t.Error("filter must search every page")
 	}
 }
+
+func TestMatrixDenseIgnoresUnassignedColumn(t *testing.T) {
+	for _, tt := range []struct {
+		nodes int
+		want  bool
+	}{{denseColumns, false}, {denseColumns + 1, true}} {
+		for _, broken := range []bool{false, true} {
+			var shards []es.ShardInfo
+			for i := range tt.nodes {
+				shards = append(shards, es.ShardInfo{Index: "i", Shard: "0", PriRep: "p", State: "STARTED", Node: fmt.Sprintf("n%d", i)})
+			}
+			if broken {
+				shards = append(shards, es.ShardInfo{Index: "i", Shard: "1", PriRep: "p", State: "UNASSIGNED"})
+			}
+			if m := buildMatrix(nil, shards, &listView{}); m.Dense() != tt.want {
+				t.Errorf("%d nodes, unassigned=%v: dense = %v, want %v", tt.nodes, broken, m.Dense(), tt.want)
+			}
+		}
+	}
+}

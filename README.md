@@ -414,7 +414,7 @@ From 1.0.0 Medulla follows [Semantic Versioning](https://semver.org/). These are
 |---|---|
 | Config file | Every documented key in [`config.example.yaml`](config.example.yaml), its meaning and its default. `${ENV}` / `${file:...}` interpolation. |
 | RBAC atoms | The names in the [RBAC table](#rbac) and what each one grants. A new atom never widens what an existing role can do. |
-| URLs | Page paths (`/c/{cluster}/overview`, `…/indices`, …) and their query parameters (`sort`, `dir`, `q`, `health`, `refresh`, `layout`, `page`), so bookmarks keep working. |
+| URLs | Page paths (`/c/{cluster}/overview`, `…/indices`, …) and their query parameters (`sort`, `dir`, `q`, `health`, `refresh`, `layout`), so bookmarks keep working. |
 | Audit log | Field names and `event`/`outcome` values of `"type":"audit"` records. |
 | Container image | Registry path, tag scheme (`X.Y.Z`, `X.Y`, no `latest`), uid 65534, `FROM scratch`. |
 | Helm chart | Every key in `values.yaml`, validated by `values.schema.json`. |

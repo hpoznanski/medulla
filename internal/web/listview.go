@@ -286,7 +286,15 @@ type shardMatrix struct {
 // fit a laptop screen, and the matrix turns them vertical.
 const denseColumns = 10
 
-func (m shardMatrix) Dense() bool { return len(m.Nodes) > denseColumns }
+// Dense ignores the unassigned column, so a cluster does not change layout
+// between pages or the moment it degrades.
+func (m shardMatrix) Dense() bool {
+	n := len(m.Nodes)
+	if n > 0 && m.Nodes[0] == unassignedCol {
+		n--
+	}
+	return n > denseColumns
+}
 
 type indexRow struct {
 	Index  string

@@ -78,12 +78,15 @@ table.shardgrid { width: auto; min-width: 100%; }
 /* Many nodes: names turn vertical and each column is one shard wide, so 30+
    nodes fit a laptop screen. Several shards of an index on one node stack. */
 .shardgrid.dense { width: max-content; min-width: 0; }
-.shardgrid.dense th, .shardgrid.dense td { padding: .12rem .15rem; vertical-align: middle; }
+.shardgrid.dense th, .shardgrid.dense td { padding: .12rem .15rem; }
 .shardgrid.dense td { border-left: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
 .shardgrid.dense thead th { vertical-align: bottom; }
 .shardgrid.dense thead th:not(.idx) span { writing-mode: vertical-rl; transform: rotate(180deg); }
 .shardgrid.dense th.idx { padding-right: .8rem; }
 .shardgrid.dense .shards { gap: 2px; width: min-content; margin: 0 auto; }
+/* In an outage one index can have dozens of unassigned shards: let that
+   column widen rather than stack them all. */
+.shardgrid.dense .shards:has(.u) { width: max-content; max-width: 9rem; }
 .empty-nodes { font-size: .75rem; overflow-wrap: anywhere; }
 .shard {
   font-family: ui-monospace, monospace; font-size: .68rem;
