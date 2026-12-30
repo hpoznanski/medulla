@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.3] - 2026-12-30
+
+Security and dependency release, no functional changes. Upgrade recommended:
+the 0.9.2 image was built with Go 1.27.4 and is affected by the advisories
+below.
+
+### Security
+
+- Five Go standard-library advisories that `govulncheck` traces from
+  Medulla's code. The image builder moves to Go 1.27.5
+  (`golang:1.27-alpine@sha256:116c17d…`) and `go.mod` to Go 1.26.12, both of
+  which carry the fixes; `govulncheck` reports no reachable vulnerabilities.
+  - Traced from the login form handler: GO-2026-7037 / CVE-2026-97048
+    (excessive allocations in media type parsing) and GO-2026-7039 /
+    CVE-2026-97049 (`mime/multipart` memory retention).
+  - Traced from the Elasticsearch/OpenSearch client: GO-2026-7049 /
+    CVE-2026-97053 (HTTPS proxy HTTP/2 connection pooling), GO-2026-7051 /
+    CVE-2026-97044 (CPU consumption in IDNA processing) and GO-2026-7052 /
+    CVE-2026-97047 (CPU usage in `ReverseProxy` trailer forwarding).
+
+### Changed
+
+- `golang.org/x/crypto` 0.59.0 → 0.61.0 (pulls `golang.org/x/net` 0.62.0 →
+  0.64.0).
+- Helm chart 0.9.3 (`appVersion` 0.9.3): defaults to the patched image; no
+  template or values changes.
+
 ## [0.9.2] - 2026-12-07
 
 Security and dependency release, no functional changes. Upgrade recommended:
