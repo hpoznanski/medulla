@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-30
+
+### Fixed
+
+- Index row actions (open, close, refresh, flush, force-merge) return to the
+  same page, filter and sort order of the index list instead of resetting it.
+- `_cat` tables show 100 rows at a time like the other lists, use the full
+  page width and keep column headers visible while scrolling. Filters and
+  sorting still cover every row.
+- The shard matrix of a 30-node cluster still fits a 1440px screen when
+  indices have many unassigned shards; index names wrap to make room.
+
 ## [1.0.0] - 2026-12-30
 
 First stable release. The interfaces listed under *Stability and

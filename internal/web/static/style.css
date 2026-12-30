@@ -86,7 +86,9 @@ table.shardgrid { width: auto; min-width: 100%; }
 .shardgrid.dense .shards { gap: 2px; width: min-content; margin: 0 auto; }
 /* In an outage one index can have dozens of unassigned shards: let that
    column widen rather than stack them all. */
-.shardgrid.dense .shards:has(.u) { width: max-content; max-width: 9rem; }
+.shardgrid.dense .shards:has(.u) { width: max-content; max-width: 8rem; }
+/* ...and take the room from the index names, which then wrap. */
+.shardgrid.dense:has(.u + .u) th.idx { max-width: 21rem; }
 .empty-nodes { font-size: .75rem; overflow-wrap: anywhere; }
 .shard {
   font-family: ui-monospace, monospace; font-size: .68rem;
@@ -178,6 +180,15 @@ td.actions { display: table-cell; }
     box-shadow: 0 4px 14px rgb(0 0 0 / .5);
   }
 }
+
+@media (min-width: 1280px) {
+  /* Any endpoint, any columns: cells wrap at word breaks, and the panel grows
+     past the page only when even that is not enough. */
+  .cat-panel { width: min-content; min-width: 100%; }
+  .cat-panel td { white-space: normal; }
+}
+/* Too narrow to wrap _cat tables readably: scroll them inside the panel. */
+@media (max-width: 1279px) { .cat-panel .sticky-list { overflow-x: auto; } }
 
 .pager { display: flex; gap: .9rem; align-items: center; font-size: .8rem; margin: .4rem 0; font-variant-numeric: tabular-nums; }
 .pager a { color: var(--accent); text-decoration: none; }

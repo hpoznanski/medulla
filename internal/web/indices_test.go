@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -285,5 +286,55 @@ func TestCatSortAndFilter(t *testing.T) {
 	_, body = get(t, s, root, "/c/dev/cat/nodes?q=80")
 	if !strings.Contains(body, ">n2<") || strings.Contains(body, ">n3<") {
 		t.Error("row filter not applied")
+	}
+}
+
+// Acting on a row must return to the same filtered page, and the state is
+// re-validated on the way: nothing outside the allowlist reaches Location.
+func TestIndexActionKeepsListState(t *testing.T) {
+	esrv := fakeESIndices(t)
+	s, codec := testServer(t, esrv.URL)
+	admin := sessionCookieFor(t, codec, "root", "admin")
+
+	_, body := get(t, s, admin, "/c/dev/indices?q=logs&health=green&sort=size&dir=desc&refresh=30")
+	if !strings.Contains(body, `action="/c/dev/indices/logs-1/refresh?dir=desc&amp;health=green&amp;q=logs&amp;refresh=30&amp;sort=size"`) {
+		t.Error("row action does not carry the list state")
+	}
+
+	for query, want := range map[string]string{
+		"":                            "/c/dev/indices?notice=refresh+logs-1%3A+ok",
+		"?q=logs&page=3&health=green": "/c/dev/indices?health=green&page=3&q=logs&notice=refresh+logs-1%3A+ok",
+		"?sort=//evil.example&health=x&next=https://evil.example&page=-1": "/c/dev/indices?notice=refresh+logs-1%3A+ok",
+	} {
+		rec := post(t, s, admin, "/c/dev/indices/logs-1/refresh"+query, url.Values{})
+		if got := rec.Header().Get("Location"); got != want {
+			t.Errorf("%q: Location = %q, want %q", query, got, want)
+		}
+	}
+}
+
+func TestCatPages(t *testing.T) {
+	var rows []string
+	for i := range 101 {
+		rows = append(rows, fmt.Sprintf(`{"index":"ix-%03d","shard":"0"}`, i))
+	}
+	esrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "[%s]", strings.Join(rows, ","))
+	}))
+	t.Cleanup(esrv.Close)
+	s, codec := testServer(t, esrv.URL)
+	root := sessionCookieFor(t, codec, "root", "admin")
+
+	_, body := get(t, s, root, "/c/dev/cat/shards")
+	if strings.Contains(body, ">ix-100<") || !strings.Contains(body, "_cat/shards (101)") || !strings.Contains(body, `href="?page=2"`) {
+		t.Error("first page must hold 100 rows, count all 101 and link to page 2")
+	}
+	_, body = get(t, s, root, "/c/dev/cat/shards?page=2")
+	if !strings.Contains(body, ">ix-100<") || strings.Contains(body, ">ix-099<") {
+		t.Error("second page wrong")
+	}
+	_, body = get(t, s, root, "/c/dev/cat/shards?q=ix-100")
+	if !strings.Contains(body, ">ix-100<") || !strings.Contains(body, "(1 of 101)") {
+		t.Error("filter must search every page")
 	}
 }

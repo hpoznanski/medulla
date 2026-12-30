@@ -78,12 +78,12 @@
             <summary aria-label="actions for {{$i}}">⋯</summary>
             <div class="actions">
             {{if eq .Status "close"}}
-              <form method="post" action="/c/{{$c}}/indices/{{$i}}/open"><button>open</button></form>
+              <form method="post" action="/c/{{$c}}/indices/{{$i}}/open{{$v.Self}}"><button>open</button></form>
             {{else}}
-              <form method="post" action="/c/{{$c}}/indices/{{$i}}/refresh"><button>refresh</button></form>
-              <form method="post" action="/c/{{$c}}/indices/{{$i}}/flush"><button>flush</button></form>
-              <form method="post" action="/c/{{$c}}/indices/{{$i}}/forcemerge"><button>forcemerge</button></form>
-              <form method="post" action="/c/{{$c}}/indices/{{$i}}/close"><button>close</button></form>
+              <form method="post" action="/c/{{$c}}/indices/{{$i}}/refresh{{$v.Self}}"><button>refresh</button></form>
+              <form method="post" action="/c/{{$c}}/indices/{{$i}}/flush{{$v.Self}}"><button>flush</button></form>
+              <form method="post" action="/c/{{$c}}/indices/{{$i}}/forcemerge{{$v.Self}}"><button>forcemerge</button></form>
+              <form method="post" action="/c/{{$c}}/indices/{{$i}}/close{{$v.Self}}"><button>close</button></form>
             {{end}}
             </div>
             </details>

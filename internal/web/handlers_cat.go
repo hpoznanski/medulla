@@ -13,7 +13,8 @@ type catData struct {
 	Endpoint  string
 	Endpoints []string
 	Result    *es.CatResult
-	Shown     []map[string]string // rows after filter and sort
+	Shown     []map[string]string // filtered, sorted, one page
+	Pager     pager
 	View      listView
 	Updated   string
 }
@@ -57,6 +58,7 @@ func (s *Server) handleCat(w http.ResponseWriter, r *http.Request) {
 		if data.View.Sort != "" {
 			sortRows(data.Shown, data.View.Desc, func(row map[string]string) string { return row[data.View.Sort] })
 		}
+		data.Shown, data.Pager = paginate(&data.View, data.Shown, "")
 	}
 	s.render(w, "cat.html", data)
 }

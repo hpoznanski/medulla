@@ -2,6 +2,6 @@ apiVersion: v2
 name: medulla
 description: Web admin UI for Elasticsearch and OpenSearch clusters with RBAC
 type: application
-version: 1.0.0
-appVersion: "1.0.0"
+version: 1.0.1
+appVersion: "1.0.1"
 home: https://github.com/hpoznanski/medulla

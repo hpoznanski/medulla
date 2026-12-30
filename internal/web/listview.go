@@ -19,8 +19,8 @@ var refreshIntervals = []int{0, 10, 30, 60}
 
 const maxFilterLen = 100
 
-// pageSize is how many indices the index list and the shard matrix show at
-// once; filters, sorting and counts always cover all of them.
+// pageSize is how many rows the index list, the shard matrix and the _cat
+// tables show at once; filters, sorting and counts always cover all of them.
 const pageSize = 100
 
 // sortSpec lists a table's sortable columns, each mapped to whether it sorts
@@ -114,6 +114,11 @@ func (v listView) query() string {
 		q.Set("page", strconv.Itoa(v.Page))
 	}
 	return "?" + q.Encode()
+}
+
+// Self is the view's own query string, "" when everything is at its default.
+func (v listView) Self() string {
+	return strings.TrimSuffix(v.query(), "?")
 }
 
 // RefreshEvery links to the same view auto-refreshing every n seconds.
